@@ -1,9 +1,5 @@
+import { useRef, useState, type FormEvent } from "react";
 import { analyseVoiceMessage } from "./voiceIntelligence";
-import {
-  useRef,
-  useState,
-  type FormEvent,
-} from "react";
 import "./App.css";
 
 // -------------------------------------
@@ -17,8 +13,8 @@ type Farmer = {
 };
 
 type Language = "te" | "en";
-
 type RecordType = "diary" | "expense" | "reminder";
+type FollowUpField = "amount" | "category" | "reminderDate" | null;
 
 type FarmRecord = {
   id: string;
@@ -27,6 +23,7 @@ type FarmRecord = {
   details: string;
   date: string;
   amount?: number;
+  category?: string;
   reminderDate?: string;
 };
 
@@ -37,14 +34,10 @@ type SpeechRecognitionLike = {
   onstart: (() => void) | null;
   onresult:
     | ((event: {
-        results: ArrayLike<
-          ArrayLike<{ transcript: string }>
-        >;
+        results: ArrayLike<ArrayLike<{ transcript: string }>>;
       }) => void)
     | null;
-  onerror:
-    | ((event: { error: string }) => void)
-    | null;
+  onerror: ((event: { error: string }) => void) | null;
   onend: (() => void) | null;
   start: () => void;
   stop: () => void;
@@ -58,16 +51,50 @@ type SpeechRecognitionWindow = Window & {
 };
 
 // -------------------------------------
-// HELPER
+// HELPERS
 // -------------------------------------
 
-function getTodayDate() {
+function getTodayDate(): string {
   const today = new Date();
-  const offset = today.getTimezoneOffset() * 60000;
+  const year = today.getFullYear();
+  const month = String(today.getMonth() + 1).padStart(2, "0");
+  const day = String(today.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
 
-  return new Date(today.getTime() - offset)
-    .toISOString()
-    .slice(0, 10);
+function getCurrentMonthKey(): string {
+  const today = new Date();
+  return `${today.getFullYear()}-${String(
+    today.getMonth() + 1
+  ).padStart(2, "0")}`;
+}
+
+function getRecordMonthKey(isoDate: string): string {
+  const date = new Date(isoDate);
+  return `${date.getFullYear()}-${String(
+    date.getMonth() + 1
+  ).padStart(2, "0")}`;
+}
+
+function getInitialFarmer(): Farmer | null {
+  try {
+    const saved = localStorage.getItem("raithuFarmer");
+    return saved ? (JSON.parse(saved) as Farmer) : null;
+  } catch {
+    return null;
+  }
+}
+
+function getInitialRecords(): FarmRecord[] {
+  try {
+    const saved = localStorage.getItem("raithuRecords");
+    if (!saved) return [];
+
+    const parsed: unknown = JSON.parse(saved);
+    return Array.isArray(parsed) ? (parsed as FarmRecord[]) : [];
+  } catch {
+    return [];
+  }
 }
 
 // -------------------------------------
@@ -75,99 +102,306 @@ function getTodayDate() {
 // -------------------------------------
 
 function App() {
-  // LANGUAGE
-
   const [language, setLanguage] = useState<Language>("te");
-
   const telugu = language === "te";
 
-  // FARMER PROFILE
-
-  const [farmer, setFarmer] = useState<Farmer | null>(() => {
-    try {
-      const saved = localStorage.getItem("raithuFarmer");
-
-      return saved
-        ? (JSON.parse(saved) as Farmer)
-        : null;
-    } catch {
-      return null;
-    }
-  });
-
+  // Farmer profile
+  const [farmer, setFarmer] = useState<Farmer | null>(getInitialFarmer);
   const [farmerName, setFarmerName] = useState("");
   const [phone, setPhone] = useState("");
-  const [farmerState, setFarmerState] = useState(
-    "Andhra Pradesh"
-  );
+  const [farmerState, setFarmerState] = useState("Andhra Pradesh");
 
-  // FARM RECORDS
+  // Saved records
+  const [records, setRecords] = useState<FarmRecord[]>(getInitialRecords);
 
-  const [records, setRecords] = useState<FarmRecord[]>(() => {
-    try {
-      const saved = localStorage.getItem("raithuRecords");
-
-      if (!saved) return [];
-
-      const parsed: unknown = JSON.parse(saved);
-
-      return Array.isArray(parsed) ? parsed as FarmRecord[] : [];
-    } catch {
-      return [];
-    }
-  });
-
-  const [expenseAmount, setExpenseAmount] = useState("");
-  const [reminderDate, setReminderDate] = useState("");
-  const [saveMessage, setSaveMessage] = useState("");
-
-  // VOICE ASSISTANT
-
-  const [message, setMessage] = useState("");
-  const [isListening, setIsListening] = useState(false);
-  const [voiceError, setVoiceError] = useState("");
-
-  const recognitionRef =
-    useRef<SpeechRecognitionLike | null>(null);
-
-  // QUICK ACTION
-
+  // Current record draft
   const [selectedAction, setSelectedAction] =
     useState<RecordType>("diary");
+  const [message, setMessage] = useState("");
+  const [expenseAmount, setExpenseAmount] = useState("");
+  const [expenseCategory, setExpenseCategory] = useState("");
+  const [reminderDate, setReminderDate] = useState("");
+
+  // Conversation and confirmation
+  const [pendingField, setPendingField] =
+    useState<FollowUpField>(null);
+  const [awaitingConfirmation, setAwaitingConfirmation] =
+    useState(false);
+  const [saveMessage, setSaveMessage] = useState("");
+
+  // Voice input
+  const [isListening, setIsListening] = useState(false);
+  const [voiceError, setVoiceError] = useState("");
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
 
   // -------------------------------------
-  // QUICK ACTION EXAMPLES
+  // SPEECH OUTPUT
+  // Browser has no Telugu voice installed in the current setup.
+  // Keep Telugu replies visible as text; speak English replies.
   // -------------------------------------
 
-  const examples = [
-    {
-      id: "diary",
-      icon: "🌱",
-      title: telugu ? "పంట వివరాలు" : "Farm Activity",
-      description: telugu
-        ? "ఈరోజు పత్తి చేనుకు ఎరువులు చల్లాను"
-        : "I applied fertilizer to my cotton field today.",
-      action: "diary" as RecordType,
-    },
-    {
-      id: "expense",
-      icon: "💰",
-      title: telugu ? "ఖర్చులు నమోదు" : "Record Expense",
-      description: telugu
-        ? "ఎరువుల కోసం ఖర్చు నమోదు చేయండి"
-        : "Record an expense for fertilizer.",
-      action: "expense" as RecordType,
-    },
-    {
-      id: "reminder",
-      icon: "🔔",
-      title: telugu ? "రిమైండర్" : "Set Reminder",
-      description: telugu
-        ? "మూడు రోజుల తర్వాత పంటను చూడాలని గుర్తు చేయి"
-        : "Remind me to check my crops after three days.",
-      action: "reminder" as RecordType,
-    },
-  ];
+  const speakResponse = (text: string) => {
+    if (language === "te") return;
+    if (!("speechSynthesis" in window)) return;
+
+    const synth = window.speechSynthesis;
+    synth.cancel();
+
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = "en-IN";
+    utterance.rate = 0.9;
+    utterance.pitch = 1;
+
+    const englishVoice = synth
+      .getVoices()
+      .find((voice) => voice.lang.toLowerCase() === "en-in");
+
+    if (englishVoice) utterance.voice = englishVoice;
+    synth.speak(utterance);
+  };
+
+  // -------------------------------------
+  // TEXT HELPERS
+  // -------------------------------------
+
+  const getFollowUpPrompt = (field: FollowUpField): string => {
+    if (field === "amount") {
+      return telugu
+        ? "ఈ ఖర్చుకు ఎంత డబ్బు అయ్యింది? మొత్తాన్ని చెప్పండి."
+        : "How much did this expense cost? Please say the amount.";
+    }
+
+    if (field === "category") {
+      return telugu
+        ? "ఈ ఖర్చు దేనికి చేశారు? ఎరువులు, విత్తనాలు, మందులు, కూలి లేదా ఇంధనమా?"
+        : "What was this expense for: fertilizer, seeds, pesticide, labour, or fuel?";
+    }
+
+    if (field === "reminderDate") {
+      return telugu
+        ? "ఏ రోజున గుర్తు చేయాలి? ఈరోజు, రేపు లేదా ఎల్లుండి అని చెప్పండి."
+        : "When should I remind you? Say today, tomorrow, or day after tomorrow.";
+    }
+
+    return "";
+  };
+
+  const getMissingField = (
+    action: RecordType,
+    amount: string,
+    category: string,
+    date: string
+  ): FollowUpField => {
+    if (action === "expense") {
+      if (!amount || Number(amount) <= 0) return "amount";
+      if (!category) return "category";
+    }
+
+    if (action === "reminder" && !date) return "reminderDate";
+    return null;
+  };
+
+  const resetDraft = () => {
+    setMessage("");
+    setExpenseAmount("");
+    setExpenseCategory("");
+    setReminderDate("");
+    setPendingField(null);
+    setAwaitingConfirmation(false);
+    setSaveMessage("");
+    setVoiceError("");
+  };
+
+  // -------------------------------------
+  // PROCESS SPOKEN OR TYPED MESSAGE
+  // -------------------------------------
+
+  const processMessage = (transcript: string) => {
+    const cleanTranscript = transcript.trim();
+    if (!cleanTranscript) return;
+
+    setVoiceError("");
+    setSaveMessage("");
+
+    // If the app is waiting for a missing detail, treat the next
+    // utterance as an answer to that question.
+    if (pendingField) {
+      const expectedIntent =
+        selectedAction === "expense" ? "expense" : "reminder";
+
+      const analysis = analyseVoiceMessage(
+        cleanTranscript,
+        expectedIntent
+      );
+
+      if (selectedAction === "expense") {
+        const nextAmount =
+          analysis.amount?.toString() ?? expenseAmount;
+        const nextCategory = analysis.category ?? expenseCategory;
+
+        setExpenseAmount(nextAmount);
+        setExpenseCategory(nextCategory);
+
+        const nextMissing = getMissingField(
+          "expense",
+          nextAmount,
+          nextCategory,
+          reminderDate
+        );
+
+        setPendingField(nextMissing);
+
+        if (nextMissing) {
+          const prompt = getFollowUpPrompt(nextMissing);
+          setSaveMessage(prompt);
+          speakResponse(prompt);
+          return;
+        }
+
+        setAwaitingConfirmation(true);
+        setSaveMessage(
+          telugu
+            ? "వివరాలు పూర్తయ్యాయి. సేవ్ చేసే ముందు క్రింద తనిఖీ చేయండి."
+            : "Details are complete. Please review before saving."
+        );
+        return;
+      }
+
+      if (selectedAction === "reminder") {
+        const nextDate = analysis.reminderDate ?? reminderDate;
+        setReminderDate(nextDate);
+
+        const nextMissing = getMissingField(
+          "reminder",
+          expenseAmount,
+          expenseCategory,
+          nextDate
+        );
+
+        setPendingField(nextMissing);
+
+        if (nextMissing) {
+          const prompt = getFollowUpPrompt(nextMissing);
+          setSaveMessage(prompt);
+          speakResponse(prompt);
+          return;
+        }
+
+        setAwaitingConfirmation(true);
+        setSaveMessage(
+          telugu
+            ? "రిమైండర్ వివరాలు పూర్తయ్యాయి. సేవ్ చేసే ముందు తనిఖీ చేయండి."
+            : "Reminder details are complete. Please review before saving."
+        );
+        return;
+      }
+    }
+
+    // A new message starts a new draft.
+    setMessage(cleanTranscript);
+    setAwaitingConfirmation(false);
+    setPendingField(null);
+    setExpenseAmount("");
+    setExpenseCategory("");
+    setReminderDate("");
+
+    const analysis = analyseVoiceMessage(cleanTranscript);
+
+    // Answer a question using saved expense records.
+    if (analysis.intent === "query") {
+      const lowerTranscript = cleanTranscript.toLowerCase();
+      const isThisMonth =
+        lowerTranscript.includes("ఈ నెల") ||
+        lowerTranscript.includes("ఈమాసం") ||
+        lowerTranscript.includes("this month");
+
+      const currentMonth = getCurrentMonthKey();
+
+      const matchingExpenses = records.filter(
+        (record) =>
+          record.type === "expense" &&
+          (!isThisMonth ||
+            getRecordMonthKey(record.date) === currentMonth)
+      );
+
+      const total = matchingExpenses.reduce(
+        (sum, record) => sum + (record.amount ?? 0),
+        0
+      );
+
+      const reply = telugu
+        ? `మీ ${isThisMonth ? "ఈ నెల" : ""} నమోదు చేసిన ఖర్చులు ₹${total.toLocaleString("en-IN")}.`
+        : `Your ${
+            isThisMonth ? "expenses this month" : "recorded expenses"
+          } total ₹${total.toLocaleString("en-IN")}.`;
+
+      setSaveMessage(reply);
+      speakResponse(reply);
+      return;
+    }
+
+    if (analysis.intent === "unknown") {
+      const reply = telugu
+        ? "మీరు చెప్పింది అర్థం కాలేదు. పంట పని, ఖర్చు లేదా రిమైండర్ గురించి మళ్లీ చెప్పండి."
+        : "I couldn't identify that request. Please tell me about a farm activity, expense, or reminder.";
+
+      setSaveMessage(reply);
+      speakResponse(reply);
+      return;
+    }
+
+    setSelectedAction(analysis.intent);
+
+    if (analysis.intent === "expense") {
+      const amount = analysis.amount?.toString() ?? "";
+      const category = analysis.category ?? "";
+
+      setExpenseAmount(amount);
+      setExpenseCategory(category);
+
+      const missing = getMissingField(
+        "expense",
+        amount,
+        category,
+        ""
+      );
+
+      if (missing) {
+        setPendingField(missing);
+        const prompt = getFollowUpPrompt(missing);
+        setSaveMessage(prompt);
+        speakResponse(prompt);
+        return;
+      }
+    }
+
+    if (analysis.intent === "reminder") {
+      const date = analysis.reminderDate ?? "";
+      setReminderDate(date);
+
+      const missing = getMissingField(
+        "reminder",
+        "",
+        "",
+        date
+      );
+
+      if (missing) {
+        setPendingField(missing);
+        const prompt = getFollowUpPrompt(missing);
+        setSaveMessage(prompt);
+        speakResponse(prompt);
+        return;
+      }
+    }
+
+    setAwaitingConfirmation(true);
+    setSaveMessage(
+      telugu
+        ? "మీ వివరాలు సిద్ధంగా ఉన్నాయి. సేవ్ చేసే ముందు తనిఖీ చేయండి."
+        : "Your details are ready. Please review before saving."
+    );
+  };
 
   // -------------------------------------
   // VOICE RECOGNITION
@@ -180,7 +414,6 @@ function App() {
     }
 
     const speechWindow = window as SpeechRecognitionWindow;
-
     const SpeechRecognition =
       speechWindow.SpeechRecognition ||
       speechWindow.webkitSpeechRecognition;
@@ -193,9 +426,7 @@ function App() {
     }
 
     const recognition = new SpeechRecognition();
-
     recognitionRef.current = recognition;
-
     recognition.lang = language === "te" ? "te-IN" : "en-IN";
     recognition.interimResults = false;
     recognition.maxAlternatives = 1;
@@ -203,95 +434,28 @@ function App() {
     recognition.onstart = () => {
       setIsListening(true);
       setVoiceError("");
-      setSaveMessage("");
     };
 
-    
-recognition.onresult = (event) => {
-  const transcript = event.results[0]?.[0]?.transcript;
+    recognition.onresult = (event) => {
+      const transcript = event.results[0]?.[0]?.transcript;
 
-  if (!transcript) {
-    setVoiceError("No speech detected. Please try again.");
-    return;
-  }
+      if (!transcript) {
+        setVoiceError("No speech detected. Please try again.");
+        return;
+      }
 
-  console.log("Recognised speech:", transcript);
-
-  setMessage(transcript);
-  setSaveMessage("");
-  setVoiceError("");
-
-  const analysis = analyseVoiceMessage(transcript);
-
-  if (analysis.intent === "query") {
-    const isThisMonth =
-      transcript.toLowerCase().includes("ఈ నెల") ||
-      transcript.toLowerCase().includes("this month");
-
-    const currentMonth = new Date().toISOString().slice(0, 7);
-
-    const matchingExpenses = records.filter(
-      (record) =>
-        record.type === "expense" &&
-        (!isThisMonth ||
-          record.date.slice(0, 7) === currentMonth)
-    );
-
-    const total = matchingExpenses.reduce(
-      (sum, record) => sum + (record.amount ?? 0),
-      0
-    );
-
-    setSaveMessage(
-      telugu
-        ? `మీ ${isThisMonth ? "ఈ నెల" : ""} ఖర్చులు ₹${total.toLocaleString("en-IN")}.`
-        : `Your ${isThisMonth ? "this month's" : "recorded"} expenses total ₹${total.toLocaleString("en-IN")}.`
-    );
-
-    return;
-  }
-
-  if (
-    analysis.intent === "diary" ||
-    analysis.intent === "expense" ||
-    analysis.intent === "reminder"
-  ) {
-    setSelectedAction(analysis.intent);
-  }
-
-  if (analysis.intent === "expense") {
-    setExpenseAmount(analysis.amount?.toString() ?? "");
-  }
-
-  if (analysis.intent === "reminder") {
-    setReminderDate(analysis.reminderDate ?? "");
-  }
-
-  if (analysis.intent === "unknown") {
-    setSaveMessage(
-      telugu
-        ? "మీ మాటలు విన్నాను. కానీ మీరు ఏ పని చేయాలనుకుంటున్నారో అర్థం కాలేదు. దయచేసి మళ్లీ చెప్పండి."
-        : "I heard you, but couldn't identify the action. Please try again."
-    );
-  } else if (analysis.missingFields.length > 0) {
-    setSaveMessage(
-      telugu
-        ? "కొన్ని వివరాలు కావాలి. దయచేసి క్రింద తనిఖీ చేసి పూర్తి చేయండి."
-        : "Some details are missing. Please complete the fields below."
-    );
-  }
-};
-
+      processMessage(transcript);
+    };
 
     recognition.onerror = (event) => {
       if (event.error === "not-allowed") {
         setVoiceError(
           "Please allow microphone access in your browser."
         );
+      } else if (event.error === "no-speech") {
+        setVoiceError("No speech detected. Please try again.");
       } else {
-        setVoiceError(
-          `Speech recognition error: ${event.error}`
-        );
+        setVoiceError(`Speech recognition error: ${event.error}`);
       }
     };
 
@@ -303,7 +467,6 @@ recognition.onresult = (event) => {
       recognition.start();
     } catch {
       setIsListening(false);
-
       setVoiceError(
         "Could not start the microphone. Please try again."
       );
@@ -330,7 +493,6 @@ recognition.onresult = (event) => {
         "raithuFarmer",
         JSON.stringify(newFarmer)
       );
-
       setFarmer(newFarmer);
     } catch {
       alert("Could not save your profile on this device.");
@@ -338,26 +500,70 @@ recognition.onresult = (event) => {
   };
 
   // -------------------------------------
-  // SELECT QUICK ACTION
+  // QUICK ACTIONS
   // -------------------------------------
+
+  const examples = [
+    {
+      id: "diary",
+      icon: "🌱",
+      title: telugu ? "పంట వివరాలు" : "Farm Activity",
+      description: telugu
+        ? "ఈరోజు పత్తి చేనుకు ఎరువులు చల్లాను"
+        : "I applied fertilizer to my cotton field today.",
+      action: "diary" as RecordType,
+    },
+    {
+      id: "expense",
+      icon: "💰",
+      title: telugu ? "ఖర్చులు నమోదు" : "Record Expense",
+      description: telugu
+        ? "ఎరువుల కోసం 1500 రూపాయలు ఖర్చు చేశాను"
+        : "I spent 1500 rupees on fertilizer.",
+      action: "expense" as RecordType,
+    },
+    {
+      id: "reminder",
+      icon: "🔔",
+      title: telugu ? "రిమైండర్" : "Set Reminder",
+      description: telugu
+        ? "రేపు పంటను చూడాలని గుర్తు చేయి"
+        : "Remind me to check my crops tomorrow.",
+      action: "reminder" as RecordType,
+    },
+  ];
 
   const handleExample = (
     action: RecordType,
     description: string
   ) => {
+    resetDraft();
     setSelectedAction(action);
     setMessage(description);
-    setVoiceError("");
-    setSaveMessage("");
-    setExpenseAmount("");
-    setReminderDate("");
+
+    // Examples are sample drafts; user reviews and confirms them.
+    if (action === "expense") {
+      setExpenseAmount("1500");
+      setExpenseCategory("Fertilizer");
+    }
+
+    if (action === "reminder") {
+      const tomorrow = new Date();
+      tomorrow.setDate(tomorrow.getDate() + 1);
+      const year = tomorrow.getFullYear();
+      const month = String(tomorrow.getMonth() + 1).padStart(2, "0");
+      const day = String(tomorrow.getDate()).padStart(2, "0");
+      setReminderDate(`${year}-${month}-${day}`);
+    }
+
+    setAwaitingConfirmation(true);
   };
 
   // -------------------------------------
-  // SAVE FARM RECORD
+  // PREVIEW AND CONFIRM SAVE
   // -------------------------------------
 
-  const handleSaveRecord = () => {
+  const handlePrepareSave = () => {
     if (!message.trim()) {
       setSaveMessage(
         telugu
@@ -367,9 +573,24 @@ recognition.onresult = (event) => {
       return;
     }
 
+    const missing = getMissingField(
+      selectedAction,
+      expenseAmount,
+      expenseCategory,
+      reminderDate
+    );
+
+    if (missing) {
+      setPendingField(missing);
+      const prompt = getFollowUpPrompt(missing);
+      setSaveMessage(prompt);
+      speakResponse(prompt);
+      return;
+    }
+
     if (
       selectedAction === "expense" &&
-      (!expenseAmount || !Number.isFinite(Number(expenseAmount)) ||
+      (!Number.isFinite(Number(expenseAmount)) ||
         Number(expenseAmount) <= 0)
     ) {
       setSaveMessage(
@@ -380,25 +601,29 @@ recognition.onresult = (event) => {
       return;
     }
 
-    if (selectedAction === "reminder") {
-      if (!reminderDate) {
-        setSaveMessage(
-          telugu
-            ? "దయచేసి రిమైండర్ తేదీని ఎంచుకోండి."
-            : "Please select a reminder date."
-        );
-        return;
-      }
-
-      if (reminderDate < getTodayDate()) {
-        setSaveMessage(
-          telugu
-            ? "గత తేదీని ఎంచుకోలేరు."
-            : "Please select today or a future date."
-        );
-        return;
-      }
+    if (
+      selectedAction === "reminder" &&
+      reminderDate < getTodayDate()
+    ) {
+      setSaveMessage(
+        telugu
+          ? "గత తేదీని ఎంచుకోలేరు."
+          : "Please select today or a future date."
+      );
+      return;
     }
+
+    setPendingField(null);
+    setAwaitingConfirmation(true);
+    setSaveMessage(
+      telugu
+        ? "వివరాలు తనిఖీ చేయండి. సరైనవైతే నిర్ధారించి సేవ్ చేయండి."
+        : "Review the details. If they are correct, confirm and save."
+    );
+  };
+
+  const handleConfirmSave = () => {
+    if (!message.trim()) return;
 
     const titles: Record<RecordType, string> = {
       diary: telugu ? "పంట వివరాలు" : "Farm Activity",
@@ -407,18 +632,15 @@ recognition.onresult = (event) => {
     };
 
     const newRecord: FarmRecord = {
-      id: `${Date.now()}-${Math.random()
-        .toString(36)
-        .slice(2, 8)}`,
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       type: selectedAction,
       title: titles[selectedAction],
       details: message.trim(),
       date: new Date().toISOString(),
-
       ...(selectedAction === "expense" && {
         amount: Number(expenseAmount),
+        category: expenseCategory,
       }),
-
       ...(selectedAction === "reminder" && {
         reminderDate,
       }),
@@ -433,16 +655,19 @@ recognition.onresult = (event) => {
       );
 
       setRecords(updatedRecords);
-
       setMessage("");
       setExpenseAmount("");
+      setExpenseCategory("");
       setReminderDate("");
+      setPendingField(null);
+      setAwaitingConfirmation(false);
 
-      setSaveMessage(
-        telugu
-          ? "మీ వివరాలు విజయవంతంగా సేవ్ అయ్యాయి! ✓"
-          : "Your record was saved successfully! ✓"
-      );
+      const successMessage = telugu
+        ? "మీ వివరాలు విజయవంతంగా సేవ్ అయ్యాయి!"
+        : "Your record was saved successfully!";
+
+      setSaveMessage(successMessage);
+      speakResponse(successMessage);
     } catch {
       setSaveMessage(
         telugu
@@ -453,7 +678,7 @@ recognition.onresult = (event) => {
   };
 
   // -------------------------------------
-  // DELETE A RECORD
+  // DELETE RECORD
   // -------------------------------------
 
   const handleDeleteRecord = (id: string) => {
@@ -466,7 +691,6 @@ recognition.onresult = (event) => {
         "raithuRecords",
         JSON.stringify(updatedRecords)
       );
-
       setRecords(updatedRecords);
     } catch {
       setSaveMessage(
@@ -478,16 +702,16 @@ recognition.onresult = (event) => {
   };
 
   // -------------------------------------
-  // MONTHLY EXPENSE TOTAL
+  // EXPENSE SUMMARY
   // -------------------------------------
 
-  const currentMonth = new Date().toISOString().slice(0, 7);
+  const currentMonth = getCurrentMonthKey();
 
   const monthlyExpenses = records
     .filter(
       (record) =>
         record.type === "expense" &&
-        record.date.slice(0, 7) === currentMonth
+        getRecordMonthKey(record.date) === currentMonth
     )
     .reduce(
       (total, record) => total + (record.amount ?? 0),
@@ -503,9 +727,7 @@ recognition.onresult = (event) => {
       <main className="auth-page">
         <div className="auth-card">
           <div className="auth-logo">🌾</div>
-
           <p className="eyebrow">WELCOME TO</p>
-
           <h1>Raithu Sahaaya</h1>
 
           <p className="auth-subtitle">
@@ -517,29 +739,21 @@ recognition.onresult = (event) => {
           <div className="language-choice">
             <button
               type="button"
-              className={
-                language === "te" ? "active-language" : ""
-              }
+              className={language === "te" ? "active-language" : ""}
               onClick={() => setLanguage("te")}
             >
               తెలుగు
             </button>
-
             <button
               type="button"
-              className={
-                language === "en" ? "active-language" : ""
-              }
+              className={language === "en" ? "active-language" : ""}
               onClick={() => setLanguage("en")}
             >
               English
             </button>
           </div>
 
-          <h2>
-            {telugu ? "రైతు వివరాలు" : "Farmer Registration"}
-          </h2>
-
+          <h2>{telugu ? "రైతు వివరాలు" : "Farmer Registration"}</h2>
           <p className="form-description">
             {telugu
               ? "మీ వివరాలను నమోదు చేసి ప్రారంభించండి."
@@ -550,26 +764,18 @@ recognition.onresult = (event) => {
             <label htmlFor="farmer-name">
               {telugu ? "మీ పేరు" : "Your name"}
             </label>
-
             <input
               id="farmer-name"
               type="text"
-              placeholder={
-                telugu
-                  ? "మీ పేరు నమోదు చేయండి"
-                  : "Enter your name"
-              }
+              placeholder={telugu ? "మీ పేరు నమోదు చేయండి" : "Enter your name"}
               value={farmerName}
-              onChange={(event) =>
-                setFarmerName(event.target.value)
-              }
+              onChange={(event) => setFarmerName(event.target.value)}
               required
             />
 
             <label htmlFor="farmer-phone">
               {telugu ? "మొబైల్ నంబర్" : "Mobile number"}
             </label>
-
             <input
               id="farmer-phone"
               type="tel"
@@ -579,9 +785,7 @@ recognition.onresult = (event) => {
               placeholder="10-digit mobile number"
               value={phone}
               onChange={(event) =>
-                setPhone(
-                  event.target.value.replace(/\D/g, "")
-                )
+                setPhone(event.target.value.replace(/\D/g, ""))
               }
               required
             />
@@ -589,34 +793,22 @@ recognition.onresult = (event) => {
             <label htmlFor="farmer-state">
               {telugu ? "మీ రాష్ట్రం" : "Your state"}
             </label>
-
             <select
               id="farmer-state"
               value={farmerState}
-              onChange={(event) =>
-                setFarmerState(event.target.value)
-              }
+              onChange={(event) => setFarmerState(event.target.value)}
             >
-              <option value="Andhra Pradesh">
-                Andhra Pradesh
-              </option>
-
-              <option value="Telangana">
-                Telangana
-              </option>
+              <option value="Andhra Pradesh">Andhra Pradesh</option>
+              <option value="Telangana">Telangana</option>
             </select>
 
-            <button
-              className="register-button"
-              type="submit"
-            >
+            <button className="register-button" type="submit">
               {telugu ? "ప్రారంభించండి →" : "Get Started →"}
             </button>
           </form>
 
           <p className="privacy-note">
-            🌱 Your profile is saved on this device for this
-            prototype.
+            🌱 Your profile is saved on this device for this prototype.
           </p>
         </div>
       </main>
@@ -629,20 +821,13 @@ recognition.onresult = (event) => {
 
   return (
     <main className="app-container">
-
-      {/* HEADER */}
-
       <header className="app-header">
         <div className="brand">
           <div className="brand-icon">🌾</div>
-
           <div>
             <h1>Raithu Sahaaya</h1>
-
             <p>
-              {telugu
-                ? "మీ వ్యవసాయ సహాయకుడు"
-                : "Your Farming Companion"}
+              {telugu ? "మీ వ్యవసాయ సహాయకుడు" : "Your Farming Companion"}
             </p>
           </div>
         </div>
@@ -660,51 +845,34 @@ recognition.onresult = (event) => {
         </div>
       </header>
 
-      {/* WELCOME */}
-
       <section className="welcome-section">
         <div>
           <p className="eyebrow">
-            {telugu
-              ? "మీ వ్యవసాయ సహాయకుడు"
-              : "YOUR FARMING COMPANION"}
+            {telugu ? "మీ వ్యవసాయ సహాయకుడు" : "YOUR FARMING COMPANION"}
           </p>
-
           <h2>
             {telugu
               ? `నమస్కారం ${farmer.name || "రైతన్నా"}! 👋`
               : `Welcome, ${farmer.name || "Farmer"}! 👋`}
           </h2>
-
           <p>
             {telugu
               ? "ఈరోజు మీ పొలంలో ఏం జరిగింది? మీ మాటల్లో చెప్పండి."
               : "What happened on your farm today? Just tell me."}
           </p>
         </div>
-
         <div className="welcome-icon">🌱</div>
       </section>
-
-      {/* MONTHLY EXPENSE SUMMARY */}
 
       <section className="expense-summary">
         <div>
           <p>
-            {telugu
-              ? "ఈ నెల వ్యవసాయ ఖర్చులు"
-              : "This Month's Farm Expenses"}
+            {telugu ? "ఈ నెల వ్యవసాయ ఖర్చులు" : "This Month's Farm Expenses"}
           </p>
-
-          <h2>
-            ₹{monthlyExpenses.toLocaleString("en-IN")}
-          </h2>
+          <h2>₹{monthlyExpenses.toLocaleString("en-IN")}</h2>
         </div>
-
         <span>💰</span>
       </section>
-
-      {/* VOICE ASSISTANT */}
 
       <section className="voice-section">
         <div className="section-heading">
@@ -714,29 +882,21 @@ recognition.onresult = (event) => {
                 ? "మీ సహాయకుడితో మాట్లాడండి"
                 : "Talk to Your Assistant"}
             </h2>
-
             <p>
               {telugu
                 ? "మీ పనులను మీ భాషలో చెప్పండి"
                 : "Speak naturally in your language"}
             </p>
           </div>
-
           <span className="voice-tag">VOICE</span>
         </div>
 
         <div className="voice-area">
           <button
             type="button"
-            className={`mic-circle mic-button ${
-              isListening ? "listening" : ""
-            }`}
+            className={`mic-circle mic-button ${isListening ? "listening" : ""}`}
             onClick={startListening}
-            aria-label={
-              isListening
-                ? "Stop listening"
-                : "Start voice input"
-            }
+            aria-label={isListening ? "Stop listening" : "Start voice input"}
             aria-pressed={isListening}
           >
             {isListening ? "⏹️" : "🎙️"}
@@ -770,6 +930,7 @@ recognition.onresult = (event) => {
             onChange={(event) => {
               setMessage(event.target.value);
               setSaveMessage("");
+              setAwaitingConfirmation(false);
             }}
             placeholder={
               telugu
@@ -779,16 +940,11 @@ recognition.onresult = (event) => {
             rows={3}
           />
 
-          {/* EXPENSE INPUT */}
-
           {selectedAction === "expense" && (
             <div className="extra-field">
               <label htmlFor="expense-amount">
-                {telugu
-                  ? "ఖర్చు మొత్తం (₹)"
-                  : "Expense amount (₹)"}
+                {telugu ? "ఖర్చు మొత్తం (₹)" : "Expense amount (₹)"}
               </label>
-
               <input
                 id="expense-amount"
                 type="number"
@@ -798,21 +954,52 @@ recognition.onresult = (event) => {
                 onChange={(event) => {
                   setExpenseAmount(event.target.value);
                   setSaveMessage("");
+                  setAwaitingConfirmation(false);
                 }}
               />
+
+              <label htmlFor="expense-category">
+                {telugu ? "ఖర్చు రకం" : "Expense category"}
+              </label>
+              <select
+                id="expense-category"
+                value={expenseCategory}
+                onChange={(event) => {
+                  setExpenseCategory(event.target.value);
+                  setSaveMessage("");
+                  setAwaitingConfirmation(false);
+                }}
+              >
+                <option value="">
+                  {telugu ? "ఖర్చు రకాన్ని ఎంచుకోండి" : "Select a category"}
+                </option>
+                <option value="Fertilizer">
+                  {telugu ? "ఎరువులు" : "Fertilizer"}
+                </option>
+                <option value="Seeds">
+                  {telugu ? "విత్తనాలు" : "Seeds"}
+                </option>
+                <option value="Pesticide">
+                  {telugu ? "పురుగుమందు" : "Pesticide"}
+                </option>
+                <option value="Labour">
+                  {telugu ? "కూలి" : "Labour"}
+                </option>
+                <option value="Fuel">
+                  {telugu ? "ఇంధనం" : "Fuel"}
+                </option>
+                <option value="Other">
+                  {telugu ? "ఇతర ఖర్చు" : "Other"}
+                </option>
+              </select>
             </div>
           )}
-
-          {/* REMINDER DATE INPUT */}
 
           {selectedAction === "reminder" && (
             <div className="extra-field">
               <label htmlFor="reminder-date">
-                {telugu
-                  ? "రిమైండర్ తేదీ"
-                  : "Reminder date"}
+                {telugu ? "రిమైండర్ తేదీ" : "Reminder date"}
               </label>
-
               <input
                 id="reminder-date"
                 type="date"
@@ -821,12 +1008,11 @@ recognition.onresult = (event) => {
                 onChange={(event) => {
                   setReminderDate(event.target.value);
                   setSaveMessage("");
+                  setAwaitingConfirmation(false);
                 }}
               />
             </div>
           )}
-
-          {/* SAVE FEEDBACK */}
 
           {saveMessage && (
             <p className="save-message" role="status">
@@ -834,28 +1020,93 @@ recognition.onresult = (event) => {
             </p>
           )}
 
-          {/* SAVE BUTTON */}
+          {pendingField && (
+            <p className="save-message">
+              {telugu
+                ? "మైక్రోఫోన్ నొక్కి అడిగిన వివరాన్ని చెప్పండి లేదా క్రింది ఫీల్డ్‌లో నమోదు చేయండి."
+                : "Tap the microphone and say the requested detail, or enter it in the field above."}
+            </p>
+          )}
 
           <button
             type="button"
             className="send-button"
             disabled={!message.trim()}
-            onClick={handleSaveRecord}
+            onClick={handlePrepareSave}
           >
-            {telugu ? "సేవ్ చేయండి →" : "Save Record →"}
+            {telugu ? "వివరాలు తనిఖీ చేయండి →" : "Review Record →"}
+          </button>
+
+          {awaitingConfirmation && !pendingField && (
+            <div className="confirmation-panel">
+              <h3>
+                {telugu ? "సేవ్ చేసే ముందు నిర్ధారించండి" : "Confirm Your Record"}
+              </h3>
+              <p>
+                <strong>{telugu ? "రకం: " : "Type: "}</strong>
+                {selectedAction === "diary"
+                  ? telugu ? "పంట వివరాలు" : "Farm Activity"
+                  : selectedAction === "expense"
+                    ? telugu ? "వ్యవసాయ ఖర్చు" : "Farm Expense"
+                    : telugu ? "రిమైండర్" : "Reminder"}
+              </p>
+              <p>
+                <strong>{telugu ? "వివరాలు: " : "Details: "}</strong>
+                {message}
+              </p>
+
+              {selectedAction === "expense" && (
+                <>
+                  <p>
+                    <strong>{telugu ? "మొత్తం: " : "Amount: "}</strong>
+                    ₹{Number(expenseAmount).toLocaleString("en-IN")}
+                  </p>
+                  <p>
+                    <strong>{telugu ? "ఖర్చు రకం: " : "Category: "}</strong>
+                    {expenseCategory}
+                  </p>
+                </>
+              )}
+
+              {selectedAction === "reminder" && (
+                <p>
+                  <strong>{telugu ? "తేదీ: " : "Date: "}</strong>
+                  {new Date(`${reminderDate}T00:00:00`).toLocaleDateString("en-IN")}
+                </p>
+              )}
+
+              <button
+                type="button"
+                className="send-button"
+                onClick={handleConfirmSave}
+              >
+                {telugu ? "నిర్ధారించి సేవ్ చేయండి ✓" : "Confirm & Save ✓"}
+              </button>
+
+              <button
+                type="button"
+                className="logout-button"
+                onClick={() => setAwaitingConfirmation(false)}
+              >
+                {telugu ? "మార్పులు చేయండి" : "Edit Details"}
+              </button>
+            </div>
+          )}
+
+          <button
+            type="button"
+            className="logout-button"
+            onClick={resetDraft}
+          >
+            {telugu ? "కొత్త వివరాలు ప్రారంభించండి" : "Clear / Start New Record"}
           </button>
         </div>
       </section>
 
-      {/* QUICK ACTIONS */}
-
       <section className="quick-actions">
         <div className="section-heading">
           <div>
-            <h2>
-              {telugu ? "త్వరిత చర్యలు" : "Quick Actions"}
-            </h2>
-
+            <h2>{telugu ? "త్వరిత చర్యలు" : "Quick Actions"}</h2>
             <p>
               {telugu
                 ? "ఏం నమోదు చేయాలనుకుంటున్నారు?"
@@ -870,25 +1121,14 @@ recognition.onresult = (event) => {
               type="button"
               key={example.id}
               className={`action-card ${
-                selectedAction === example.action
-                  ? "selected"
-                  : ""
+                selectedAction === example.action ? "selected" : ""
               }`}
               onClick={() =>
-                handleExample(
-                  example.action,
-                  example.description
-                )
+                handleExample(example.action, example.description)
               }
             >
-              <span className="action-icon">
-                {example.icon}
-              </span>
-
-              <span className="action-title">
-                {example.title}
-              </span>
-
+              <span className="action-icon">{example.icon}</span>
+              <span className="action-title">{example.title}</span>
               <span className="action-description">
                 {example.description}
               </span>
@@ -897,24 +1137,18 @@ recognition.onresult = (event) => {
         </div>
       </section>
 
-      {/* SAVED RECORDS */}
-
       <section className="records-section">
         <div className="section-heading">
           <div>
             <h2>
-              {telugu
-                ? "మీ వ్యవసాయ రికార్డులు"
-                : "Your Farm Records"}
+              {telugu ? "మీ వ్యవసాయ రికార్డులు" : "Your Farm Records"}
             </h2>
-
             <p>
               {telugu
                 ? "మీరు నమోదు చేసిన వివరాలు"
                 : "Your saved farming activities"}
             </p>
           </div>
-
           <span className="record-count">
             {records.length} {telugu ? "రికార్డులు" : "records"}
           </span>
@@ -923,7 +1157,6 @@ recognition.onresult = (event) => {
         {records.length === 0 ? (
           <div className="empty-records">
             <span>📒</span>
-
             <p>
               {telugu
                 ? "ఇంకా రికార్డులు లేవు. మీ మొదటి వివరాన్ని నమోదు చేయండి."
@@ -933,10 +1166,7 @@ recognition.onresult = (event) => {
         ) : (
           <div className="records-list">
             {records.map((record) => (
-              <article
-                className="record-card"
-                key={record.id}
-              >
+              <article className="record-card" key={record.id}>
                 <div className="record-icon">
                   {record.type === "diary"
                     ? "🌱"
@@ -948,16 +1178,10 @@ recognition.onresult = (event) => {
                 <div className="record-content">
                   <strong>
                     {record.type === "diary"
-                      ? telugu
-                        ? "పంట వివరాలు"
-                        : "Farm Activity"
+                      ? telugu ? "పంట వివరాలు" : "Farm Activity"
                       : record.type === "expense"
-                        ? telugu
-                          ? "వ్యవసాయ ఖర్చు"
-                          : "Farm Expense"
-                        : telugu
-                          ? "రిమైండర్"
-                          : "Farm Reminder"}
+                        ? telugu ? "వ్యవసాయ ఖర్చు" : "Farm Expense"
+                        : telugu ? "రిమైండర్" : "Farm Reminder"}
                   </strong>
 
                   <p>{record.details}</p>
@@ -968,12 +1192,16 @@ recognition.onresult = (event) => {
                     </span>
                   )}
 
+                  {record.category && (
+                    <span>
+                      {telugu ? "ఖర్చు రకం: " : "Category: "}
+                      {record.category}
+                    </span>
+                  )}
+
                   {record.reminderDate && (
                     <span>
-                      {telugu
-                        ? "గుర్తు చేసే తేదీ: "
-                        : "Reminder date: "}
-
+                      {telugu ? "గుర్తు చేసే తేదీ: " : "Reminder date: "}
                       {new Date(
                         `${record.reminderDate}T00:00:00`
                       ).toLocaleDateString("en-IN")}
@@ -981,9 +1209,7 @@ recognition.onresult = (event) => {
                   )}
 
                   <small>
-                    {new Date(record.date).toLocaleDateString(
-                      "en-IN"
-                    )}
+                    {new Date(record.date).toLocaleDateString("en-IN")}
                   </small>
                 </div>
 
@@ -992,9 +1218,7 @@ recognition.onresult = (event) => {
                   className="delete-record"
                   aria-label="Delete record"
                   title="Delete record"
-                  onClick={() =>
-                    handleDeleteRecord(record.id)
-                  }
+                  onClick={() => handleDeleteRecord(record.id)}
                 >
                   🗑️
                 </button>
@@ -1004,16 +1228,10 @@ recognition.onresult = (event) => {
         )}
       </section>
 
-      {/* PROFILE */}
-
       <section className="profile-section">
         <div>
-          <h3>
-            {telugu ? "రైతు వివరాలు" : "Your Profile"}
-          </h3>
-
+          <h3>{telugu ? "రైతు వివరాలు" : "Your Profile"}</h3>
           <p>{farmer.name}</p>
-
           <p>{farmer.state}</p>
         </div>
 
@@ -1023,14 +1241,12 @@ recognition.onresult = (event) => {
           onClick={() => {
             localStorage.removeItem("raithuFarmer");
             setFarmer(null);
-            setMessage("");
+            resetDraft();
           }}
         >
           {telugu ? "లాగ్ అవుట్" : "Log out"}
         </button>
       </section>
-
-      {/* FOOTER */}
 
       <footer className="app-footer">
         <p>

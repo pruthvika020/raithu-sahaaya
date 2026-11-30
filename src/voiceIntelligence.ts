@@ -31,7 +31,7 @@ const expenseCategories = [
   { words: ["డీజిల్", "diesel", "petrol"], name: "Fuel" },
 ];
 
-function includesAny(text: string, words: string[]) {
+function includesAny(text: string, words: string[]): boolean {
   return words.some((word) => text.includes(word));
 }
 
@@ -46,66 +46,152 @@ function getLocalDate(offsetDays = 0): string {
   return `${year}-${month}-${day}`;
 }
 
+function extractAmount(text: string): number | undefined {
+  const match = text.match(
+    /(?:₹|రూ\.?\s*)?\s*(\d[\d,]*(?:\.\d+)?)/i
+  );
+
+  if (!match) return undefined;
+
+  const amount = Number(match[1].replace(/,/g, ""));
+
+  return Number.isFinite(amount) && amount > 0
+    ? amount
+    : undefined;
+}
+
+function extractCrop(text: string): string | undefined {
+  return crops.find((crop) =>
+    includesAny(text, crop.words)
+  )?.name;
+}
+
+function extractCategory(text: string): string | undefined {
+  return expenseCategories.find((category) =>
+    includesAny(text, category.words)
+  )?.name;
+}
+
+function extractReminderDate(text: string): string | undefined {
+  if (
+    text.includes("ఎల్లుండి") ||
+    text.includes("day after tomorrow")
+  ) {
+    return getLocalDate(2);
+  }
+
+  if (
+    text.includes("రేపు") ||
+    text.includes("tomorrow")
+  ) {
+    return getLocalDate(1);
+  }
+
+  if (
+    text.includes("ఈరోజు") ||
+    text.includes("ఈ రోజు") ||
+    text.includes("today")
+  ) {
+    return getLocalDate(0);
+  }
+
+  if (
+    text.includes("మూడు రోజుల తర్వాత") ||
+    text.includes("in three days")
+  ) {
+    return getLocalDate(3);
+  }
+
+  const daysMatch = text.match(/in\s+(\d+)\s+days?/i);
+
+  if (daysMatch) {
+    return getLocalDate(Number(daysMatch[1]));
+  }
+
+  return undefined;
+}
+
+function createResult(intent: VoiceIntent): VoiceAnalysis {
+  return {
+    intent,
+    missingFields: [],
+  };
+}
+
 export function analyseVoiceMessage(
-  originalMessage: string
+  originalMessage: string,
+  expectedIntent?: "expense" | "reminder"
 ): VoiceAnalysis {
   const text = originalMessage.toLowerCase().trim();
 
-  const result: VoiceAnalysis = {
-    intent: "unknown",
-    missingFields: [],
-  };
-
-  if (!text) return result;
-
-  // 1. Detect questions about saved farm records.
-  const isQuery =
-    includesAny(text, [
-      "ఎంత",
-      "ఎన్ని",
-      "చెప్పు",
-      "ఎంతయ్యాయి",
-      "how much",
-      "how many",
-      "show my",
-      "what are my",
-    ]) &&
-    includesAny(text, [
-      "ఖర్చు",
-      "ఖర్చులు",
-      "expense",
-      "expenses",
-      "record",
-      "రికార్డు",
-    ]);
-
-  if (isQuery) {
-    
-  const isQuery =
-    includesAny(text, [
-      "ఎంత",
-      "ఎన్ని",
-      "చెప్పు",
-      "ఎంతయ్యాయి",
-      "how much",
-      "how many",
-      "show my",
-      "what are my",
-      "total",
-    ]) &&
-    includesAny(text, [
-      "ఖర్చు",
-      "ఖర్చులు",
-      "expense",
-      "expenses",
-      "రికార్డు",
-      "record",
-      "records",
-    ]);
-
+  if (!text) {
+    return createResult("unknown");
   }
 
-  // 2. Detect reminders.
+  // 1. Handle follow-up answers first.
+  // Example: the app asks for an expense amount,
+  // and the farmer replies "1500".
+
+  if (expectedIntent === "expense") {
+    const result = createResult("expense");
+
+    result.amount = extractAmount(text);
+    result.category = extractCategory(text);
+    result.crop = extractCrop(text);
+
+    if (result.amount === undefined) {
+      result.missingFields.push("amount");
+    }
+
+    if (!result.category) {
+      result.missingFields.push("category");
+    }
+
+    return result;
+  }
+
+  if (expectedIntent === "reminder") {
+    const result = createResult("reminder");
+
+    result.reminderDate = extractReminderDate(text);
+
+    if (!result.reminderDate) {
+      result.missingFields.push("reminderDate");
+    }
+
+    return result;
+  }
+
+  // 2. Detect questions about saved farm records.
+
+  const asksQuestion = includesAny(text, [
+    "ఎంత",
+    "ఎన్ని",
+    "చెప్పు",
+    "ఎంతయ్యాయి",
+    "how much",
+    "how many",
+    "show my",
+    "what are my",
+    "total",
+  ]);
+
+  const mentionsRecords = includesAny(text, [
+    "ఖర్చు",
+    "ఖర్చులు",
+    "expense",
+    "expenses",
+    "రికార్డు",
+    "record",
+    "records",
+  ]);
+
+  if (asksQuestion && mentionsRecords) {
+    return createResult("query");
+  }
+
+  // 3. Detect reminders.
+
   const isReminder = includesAny(text, [
     "గుర్తు చేయి",
     "గుర్తు చేయండి",
@@ -117,22 +203,19 @@ export function analyseVoiceMessage(
   ]);
 
   if (isReminder) {
-    result.intent = "reminder";
+    const result = createResult("reminder");
 
-    if (text.includes("ఎల్లుండి") || text.includes("day after tomorrow")) {
-      result.reminderDate = getLocalDate(2);
-    } else if (text.includes("రేపు") || text.includes("tomorrow")) {
-      result.reminderDate = getLocalDate(1);
-    } else if (text.includes("ఈరోజు") || text.includes("today")) {
-      result.reminderDate = getLocalDate(0);
-    } else {
+    result.reminderDate = extractReminderDate(text);
+
+    if (!result.reminderDate) {
       result.missingFields.push("reminderDate");
     }
 
     return result;
   }
 
-  // 3. Detect expenses.
+  // 4. Detect expenses.
+
   const isExpense = includesAny(text, [
     "ఖర్చు",
     "ఖర్చయ్యాయి",
@@ -147,33 +230,27 @@ export function analyseVoiceMessage(
     "spent",
     "cost",
     "bought",
+    "ఎరువు",
+    "ఎరువులు",
+    "fertilizer",
+    "fertiliser",
+    "విత్తనం",
+    "విత్తనాలు",
+    "seeds",
+    "pesticide",
+    "spray",
+    "కూలి",
+    "labour",
+    "labor",
+    "diesel",
   ]);
 
   if (isExpense) {
-    result.intent = "expense";
+    const result = createResult("expense");
 
-    const amountMatch = text.match(
-      /(?:₹|రూ\.?\s*)?\s*(\d[\d,]*(?:\.\d+)?)/
-    );
-
-    if (amountMatch) {
-      const amount = Number(amountMatch[1].replace(/,/g, ""));
-
-      if (Number.isFinite(amount) && amount > 0) {
-        result.amount = amount;
-      }
-    }
-
-    const crop = crops.find((item) =>
-      includesAny(text, item.words)
-    );
-
-    const category = expenseCategories.find((item) =>
-      includesAny(text, item.words)
-    );
-
-    if (crop) result.crop = crop.name;
-    if (category) result.category = category.name;
+    result.amount = extractAmount(text);
+    result.crop = extractCrop(text);
+    result.category = extractCategory(text);
 
     if (result.amount === undefined) {
       result.missingFields.push("amount");
@@ -186,13 +263,12 @@ export function analyseVoiceMessage(
     return result;
   }
 
-  // 4. Detect crop and farm activity.
-  const crop = crops.find((item) =>
-    includesAny(text, item.words)
-  );
+  // 5. Detect crop and farm activities.
 
-  if (
-    crop ||
+  const crop = extractCrop(text);
+
+  const isFarmActivity =
+    Boolean(crop) ||
     includesAny(text, [
       "నీళ్లు",
       "నీరు",
@@ -202,15 +278,18 @@ export function analyseVoiceMessage(
       "irrigated",
       "harvested",
       "పంట",
-      "ఎరువు",
-    ])
-  ) {
-    result.intent = "diary";
+      "పొలం",
+    ]);
 
-    if (crop) result.crop = crop.name;
+  if (isFarmActivity) {
+    const result = createResult("diary");
+
+    result.crop = crop;
 
     return result;
   }
 
-  return result;
+  // 6. No recognised intent.
+
+  return createResult("unknown");
 }
