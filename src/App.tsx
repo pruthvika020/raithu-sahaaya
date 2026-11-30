@@ -51,6 +51,13 @@ type SpeechRecognitionWindow = Window & {
 };
 
 // -------------------------------------
+// CONSTANTS
+// -------------------------------------
+
+// Logo file lives in the /public folder
+const LOGO_SRC = "/dad-logo.jpg";
+
+// -------------------------------------
 // HELPERS
 // -------------------------------------
 
@@ -726,7 +733,9 @@ function App() {
     return (
       <main className="auth-page">
         <div className="auth-card">
-          <div className="auth-logo">🌾</div>
+          <div className="auth-logo">
+            <img src={LOGO_SRC} alt="Raithu Sahaaya logo" />
+          </div>
           <p className="eyebrow">WELCOME TO</p>
           <h1>Raithu Sahaaya</h1>
 
@@ -823,7 +832,9 @@ function App() {
     <main className="app-container">
       <header className="app-header">
         <div className="brand">
-          <div className="brand-icon">🌾</div>
+          <div className="brand-icon">
+            <img src={LOGO_SRC} alt="Raithu Sahaaya logo" />
+          </div>
           <div>
             <h1>Raithu Sahaaya</h1>
             <p>
@@ -1250,7 +1261,7 @@ function App() {
 
       <footer className="app-footer">
         <p>
-          🌾 Raithu Sahaaya —{" "}
+          <img src={LOGO_SRC} alt="" className="footer-logo" /> Raithu Sahaaya —{" "}
           {telugu
             ? "రైతుల కోసం, రైతుల భాషలో."
             : "Built for farmers, in their language."}

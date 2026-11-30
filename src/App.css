@@ -1,4 +1,3 @@
-
 /* ========================================
    RAITHU SAHAAYA - MAIN DESIGN SYSTEM
 ======================================== */
@@ -54,9 +53,17 @@
   height: 53px;
   display: grid;
   place-items: center;
-  background: var(--green-100);
+  background: var(--white);
+  border: 1px solid var(--border);
   border-radius: 17px;
-  font-size: 29px;
+  overflow: hidden;
+}
+
+.brand-icon img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
 }
 
 .brand h1 {
@@ -158,6 +165,37 @@
   font-size: 76px;
   flex-shrink: 0;
   padding-right: 15px;
+}
+
+/* ========================================
+   MONTHLY EXPENSE SUMMARY
+======================================== */
+
+.expense-summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 22px 26px;
+  margin-bottom: 25px;
+  border-radius: 18px;
+  background: #edf5e9;
+  border: 1px solid #dcebd8;
+}
+
+.expense-summary p {
+  margin: 0 0 8px;
+  color: #587158;
+  font-size: 13px;
+}
+
+.expense-summary h2 {
+  margin: 0;
+  color: #204a32;
+  font-size: 27px;
+}
+
+.expense-summary > span {
+  font-size: 35px;
 }
 
 /* ========================================
@@ -350,6 +388,41 @@
   cursor: not-allowed;
 }
 
+/* Extra form fields (expense and reminder) */
+
+.extra-field {
+  margin-top: 16px;
+}
+
+.extra-field label {
+  display: block;
+  margin-bottom: 8px;
+  color: #25382b;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.extra-field input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 13px;
+  border: 1px solid #dce6d8;
+  border-radius: 11px;
+  background: white;
+  font: inherit;
+}
+
+/* Save feedback */
+
+.save-message {
+  padding: 11px 14px;
+  border-radius: 10px;
+  background: #edf6e9;
+  color: #2d603d;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
 /* ========================================
    QUICK ACTION CARDS
 ======================================== */
@@ -422,6 +495,110 @@
 }
 
 /* ========================================
+   SAVED RECORDS
+======================================== */
+
+.records-section {
+  margin: 30px 0;
+}
+
+.record-count {
+  padding: 7px 12px;
+  border-radius: 20px;
+  background: #e5f0e4;
+  color: #2d603d;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.empty-records {
+  padding: 35px 20px;
+  text-align: center;
+  background: white;
+  border: 1px dashed #cbdcc7;
+  border-radius: 17px;
+  color: #78877a;
+}
+
+.empty-records span {
+  font-size: 35px;
+}
+
+.empty-records p {
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.records-list {
+  display: grid;
+  gap: 12px;
+}
+
+.record-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 15px;
+  padding: 18px;
+  border: 1px solid #e5eae1;
+  border-radius: 15px;
+  background: white;
+}
+
+.record-icon {
+  width: 43px;
+  height: 43px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  background: #f2f7ef;
+  border-radius: 13px;
+  font-size: 22px;
+}
+
+.record-content {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+
+.record-content strong {
+  color: #204a32;
+  font-size: 14px;
+}
+
+.record-content p {
+  color: #657568;
+  font-size: 13px;
+  line-height: 1.7;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.record-content span {
+  color: #39764a;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.record-content small {
+  color: #899589;
+  font-size: 11px;
+}
+
+.delete-record {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  padding: 7px;
+  border-radius: 8px;
+}
+
+.delete-record:hover {
+  background: #fff0ed;
+}
+
+/* ========================================
    PROFILE SECTION
 ======================================== */
 
@@ -480,6 +657,14 @@
   line-height: 1.8;
 }
 
+.footer-logo {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+  vertical-align: middle;
+  border-radius: 4px;
+}
+
 /* ========================================
    REGISTRATION SCREEN
 ======================================== */
@@ -508,10 +693,18 @@
   height: 65px;
   display: grid;
   place-items: center;
-  background: var(--green-100);
+  background: var(--white);
+  border: 1px solid var(--border);
   border-radius: 19px;
-  font-size: 36px;
+  overflow: hidden;
   margin-bottom: 22px;
+}
+
+.auth-logo img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
 }
 
 .auth-card h1 {
@@ -661,7 +854,6 @@
   .brand-icon {
     width: 45px;
     height: 45px;
-    font-size: 24px;
   }
 
   .brand h1 {
@@ -696,6 +888,10 @@
     padding: 0;
   }
 
+  .expense-summary {
+    padding: 18px;
+  }
+
   .voice-section {
     padding: 21px 16px;
     border-radius: 19px;
@@ -726,238 +922,5 @@
   *::after {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
-  }
-}
-
-.extra-field {
-  margin-top: 16px;
-}
-
-.extra-field label {
-  display: block;
-  margin-bottom: 8px;
-  color: #25382b;
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.extra-field input {
-  width: 100%;
-  padding: 13px;
-  border: 1px solid #dce6d8;
-  border-radius: 11px;
-  background: white;
-  font: inherit;
-}
-
-.save-message {
-  padding: 11px 14px;
-  border-radius: 10px;
-  background: #edf6e9;
-  color: #2d603d;
-  font-size: 13px;
-  line-height: 1.6;
-}
-
-.records-section {
-  margin: 30px 0;
-}
-
-.record-count {
-  padding: 7px 12px;
-  border-radius: 20px;
-  background: #e5f0e4;
-  color: #2d603d;
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.empty-records {
-  padding: 35px 20px;
-  text-align: center;
-  background: white;
-  border: 1px dashed #cbdcc7;
-  border-radius: 17px;
-  color: #78877a;
-}
-
-.empty-records span {
-  font-size: 35px;
-}
-
-.empty-records p {
-  font-size: 13px;
-  line-height: 1.7;
-}
-
-/* Monthly expense summary */
-
-.expense-summary {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 22px 26px;
-  margin-bottom: 25px;
-  border-radius: 18px;
-  background: #edf5e9;
-  border: 1px solid #dcebd8;
-}
-
-.expense-summary p {
-  margin: 0 0 8px;
-  color: #587158;
-  font-size: 13px;
-}
-
-.expense-summary h2 {
-  margin: 0;
-  color: #204a32;
-  font-size: 27px;
-}
-
-.expense-summary > span {
-  font-size: 35px;
-}
-
-/* Extra form fields */
-
-.extra-field {
-  margin-top: 16px;
-}
-
-.extra-field label {
-  display: block;
-  margin-bottom: 8px;
-  color: #25382b;
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.extra-field input {
-  box-sizing: border-box;
-  width: 100%;
-  padding: 13px;
-  border: 1px solid #dce6d8;
-  border-radius: 11px;
-  background: white;
-  font: inherit;
-}
-
-/* Save feedback */
-
-.save-message {
-  padding: 11px 14px;
-  border-radius: 10px;
-  background: #edf6e9;
-  color: #2d603d;
-  font-size: 13px;
-  line-height: 1.6;
-}
-
-/* Saved records */
-
-.records-section {
-  margin: 30px 0;
-}
-
-.record-count {
-  padding: 7px 12px;
-  border-radius: 20px;
-  background: #e5f0e4;
-  color: #2d603d;
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.empty-records {
-  padding: 35px 20px;
-  text-align: center;
-  background: white;
-  border: 1px dashed #cbdcc7;
-  border-radius: 17px;
-  color: #78877a;
-}
-
-.empty-records span {
-  font-size: 35px;
-}
-
-.empty-records p {
-  font-size: 13px;
-  line-height: 1.7;
-}
-
-.records-list {
-  display: grid;
-  gap: 12px;
-}
-
-.record-card {
-  display: flex;
-  align-items: flex-start;
-  gap: 15px;
-  padding: 18px;
-  border: 1px solid #e5eae1;
-  border-radius: 15px;
-  background: white;
-}
-
-.record-icon {
-  width: 43px;
-  height: 43px;
-  flex-shrink: 0;
-  display: grid;
-  place-items: center;
-  background: #f2f7ef;
-  border-radius: 13px;
-  font-size: 22px;
-}
-
-.record-content {
-  display: grid;
-  gap: 6px;
-  min-width: 0;
-  flex: 1;
-}
-
-.record-content strong {
-  color: #204a32;
-  font-size: 14px;
-}
-
-.record-content p {
-  color: #657568;
-  font-size: 13px;
-  line-height: 1.7;
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
-.record-content span {
-  color: #39764a;
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.record-content small {
-  color: #899589;
-  font-size: 11px;
-}
-
-.delete-record {
-  border: 0;
-  background: transparent;
-  cursor: pointer;
-  padding: 7px;
-  border-radius: 8px;
-}
-
-.delete-record:hover {
-  background: #fff0ed;
-}
-
-@media (max-width: 480px) {
-  .expense-summary {
-    padding: 18px;
   }
 }
